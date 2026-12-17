@@ -976,7 +976,7 @@ body {
   font: 13px/1.5 var(--font-sans);
   overflow-wrap: anywhere;
 }
-@container (max-width:980px) {
+@container (max-width:940px) {
   #root .analysis-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1049,4 +1049,27 @@ body:has(dialog:modal) {
 dialog:modal {
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* On desktop the charts set the grid row height, regardless of review count. */
+@container (width > 940px) {
+  #root .analysis-layout .service-chart + .reviews {
+    contain: size;
+    flex-wrap: nowrap;
+    overflow-x: hidden;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+    padding-right: 8px;
+  }
+  #root .analysis-layout .reviews > * {
+    flex-shrink: 0;
+  }
+  #root .analysis-layout .reviews h2 {
+    position: sticky;
+    top: 0;
+    background: var(--bg);
+    z-index: 1;
+  }
 }
