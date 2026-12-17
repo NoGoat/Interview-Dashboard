@@ -1,0 +1,153 @@
+import type { StylesConfig } from "react-select";
+const SELECT_MENU_ANIMATION_MS = 220;
+export function buildSelectStyles({
+  solidBg = false,
+  controlHeight = 28,
+  labelStyleGroupHeadings = false,
+  menuWidth,
+  scrollableMenu = true,
+}: {
+  solidBg?: boolean;
+  controlHeight?: number;
+  labelStyleGroupHeadings?: boolean;
+  menuWidth?: string | number;
+  scrollableMenu?: boolean;
+} = {}): StylesConfig<{ label: string; value: string }, false> {
+  return {
+    container: (base) => ({
+      ...base,
+      userSelect: "none",
+      WebkitUserSelect: "none",
+    }),
+    control: (base) => ({
+      ...base,
+      display: "flex",
+      alignItems: "center",
+      background: solidBg ? "var(--bg-panel)" : "transparent",
+      border: "none",
+      boxShadow: "none",
+      minHeight: controlHeight,
+      height: controlHeight,
+      borderRadius: 6,
+      fontSize: 14,
+      cursor: "pointer",
+      transition: "background 0.15s ease",
+      "&:hover": { background: "var(--surface-2)" },
+    }),
+    valueContainer: (base) => ({
+      ...base,
+      height: controlHeight,
+      padding: "0 8px",
+      flexWrap: "nowrap",
+      display: "flex",
+      alignItems: "center",
+    }),
+    indicatorsContainer: (base) => ({ ...base, height: controlHeight }),
+    singleValue: (base) => ({
+      ...base,
+      color: "var(--text)",
+      fontSize: 14,
+      margin: 0,
+      lineHeight: 1,
+    }),
+    placeholder: (base) => ({
+      ...base,
+      color: "var(--text-2)",
+      fontSize: 14,
+      margin: 0,
+      lineHeight: 1,
+    }),
+    input: (base) => ({
+      ...base,
+      color: "var(--text)",
+      fontSize: 14,
+      margin: 0,
+      padding: 0,
+      lineHeight: 1,
+    }),
+    indicatorSeparator: () => ({ display: "none" }),
+    dropdownIndicator: (base, state) => ({
+      ...base,
+      padding: "0 6px",
+      color:
+        state.isFocused || state.selectProps.menuIsOpen
+          ? "var(--text)"
+          : "var(--text-2)",
+      transform: state.selectProps.menuIsOpen
+        ? "rotate(180deg)"
+        : "rotate(0deg)",
+      transition: "transform 0.2s ease, color 0.15s ease",
+      "&:hover": { color: "var(--text)" },
+    }),
+    clearIndicator: (base) => ({
+      ...base,
+      padding: "0 4px",
+      color: "var(--text-2)",
+      "&:hover": { color: "#e10600" },
+    }),
+    menu: (base, state) => ({
+      ...base,
+      width: menuWidth ?? base.width,
+      background: "var(--surface)",
+      border: "1px solid var(--line-strong)",
+      borderRadius: 6,
+      boxShadow: "0 8px 32px rgba(0,0,0,0.6)",
+      zIndex: 9999,
+      marginTop: 4,
+      overflow: "hidden",
+      userSelect: "none",
+      WebkitUserSelect: "none",
+      transformOrigin:
+        state.placement === "top" ? "bottom center" : "top center",
+      animation: `${state.placement === "top" ? "selectMenuEnterTop" : "selectMenuEnterBottom"} ${SELECT_MENU_ANIMATION_MS}ms cubic-bezier(0.2, 0, 0, 1) both`,
+    }),
+    // react-select places the portal from the control's screen rect (plus the page scroll when absolute); the
+    // portal sits in the camera, so that becomes the camera's coordinates
+    menuList: (base) => ({
+      ...base,
+      padding: 4,
+      ...(scrollableMenu
+        ? {}
+        : { maxHeight: "none", overflowY: "visible" as const }),
+    }),
+    group: (base) =>
+      labelStyleGroupHeadings
+        ? { ...base, paddingTop: 2, paddingBottom: 2 }
+        : base,
+    groupHeading: (base) =>
+      labelStyleGroupHeadings
+        ? {
+            ...base,
+            color: "var(--text-2)",
+            fontSize: 9,
+            fontWeight: 400,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            margin: 0,
+            padding: "2px 8px",
+          }
+        : base,
+    option: (base, state) => ({
+      ...base,
+      background: state.isSelected
+        ? "var(--surface-3)"
+        : state.isFocused && !state.isDisabled
+          ? "rgba(255,255,255,0.12)"
+          : "transparent",
+      color: state.isSelected
+        ? "#fff"
+        : state.isDisabled
+          ? "var(--text-3)"
+          : "var(--text)",
+      fontSize: 14,
+      borderRadius: 4,
+      padding: "8px 10px",
+      cursor: state.isDisabled ? "not-allowed" : "pointer",
+      transition: "background 0.1s",
+      "&:active": {
+        background: state.isDisabled ? "transparent" : "var(--surface-3)",
+        color: state.isDisabled ? "var(--text-3)" : "#fff",
+      },
+    }),
+  };
+}
