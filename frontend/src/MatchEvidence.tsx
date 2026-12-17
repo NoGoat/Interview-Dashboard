@@ -43,16 +43,22 @@ export default function MatchEvidence({
             : "The smallest difference wins."}
         </p>
       )}
-      <strong>Closest matches from {scores.length} service histories</strong>
-      {rankings.map(([best, next], i) => (
-        <p key={i}>
-          Record {i + 1} ·{" "}
-          <strong>{clear[i] ? best.name : "Too close to call"}</strong>
-          <br />
-          {best.name} differs by {best.gaps[i].toFixed(1)}% on average, compared
-          with {next.gaps[i].toFixed(1)}% for {next.name}.
-        </p>
-      ))}
+      {scores.length > 1 && (
+        <>
+          <strong>
+            Closest matches from {scores.length} service histories
+          </strong>
+          {rankings.map(([best, next], i) => (
+            <p key={i}>
+              Record {i + 1} ·{" "}
+              <strong>{clear[i] ? best.name : "Too close to call"}</strong>
+              <br />
+              {best.name} differs by {best.gaps[i].toFixed(1)}% on average,
+              compared with {next.gaps[i].toFixed(1)}% for {next.name}.
+            </p>
+          ))}
+        </>
+      )}
       {!distinct && (
         <p>
           Multiple records fit the same service best. No separate names

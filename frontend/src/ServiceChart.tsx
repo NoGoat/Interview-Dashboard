@@ -1,6 +1,7 @@
 import { useEffect, useRef, useMemo } from "react";
 import uPlot from "uplot";
 import {
+  reviewKey,
   chartWarnings,
   coverageIssues,
   serviceRates,
@@ -341,7 +342,12 @@ function Chart({
         ),
       );
       if (warnings[idx])
-        onReview(new Date(start + idx * 86400000).toISOString().slice(0, 10));
+        onReview(
+          reviewKey(
+            new Date(start + idx * 86400000).toISOString().slice(0, 10),
+            warnings[idx][0].region ?? "",
+          ),
+        );
     });
     plot.current = chart;
     const observer = new ResizeObserver(() =>

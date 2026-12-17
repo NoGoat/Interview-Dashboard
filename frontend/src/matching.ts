@@ -18,6 +18,7 @@ function distance(a: number, b: number) {
 export function matchRecords(rows: Usage[], entries: Usage[]) {
   const first = entries[0];
   if (!first || entries.length < 2) return null;
+  rows = rows.filter((r) => r.region === first.region);
   // Build profiles without consulting the disputed labels or the target day's values.
   const candidates = [
     ...new Set(rows.filter((r) => r.date !== first.date).map((r) => r.service)),
@@ -43,7 +44,7 @@ export function matchRecords(rows: Usage[], entries: Usage[]) {
       return { name, before, after };
     })
     .filter((p) => p.before.length > 0 && p.after.length > 0);
-  if (profiles.length < 2) return null;
+  if (profiles.length === 0) return null;
   const comparable = metrics.filter(
     (k) =>
       entries.every((r) => r[k] != null) &&
@@ -75,7 +76,9 @@ export function matchRecords(rows: Usage[], entries: Usage[]) {
   );
   const best = rankings.map((r) => r[0]);
   const minLead = 5;
-  const clear = rankings.map(([a, b], i) => b.gaps[i] - a.gaps[i] >= minLead);
+  const clear = rankings.map(
+    ([a, b], i) => !!b && b.gaps[i] - a.gaps[i] >= minLead,
+  );
   const occupied = new Set(
     rows
       .filter((r) => r.date === first.date && !entries.includes(r))

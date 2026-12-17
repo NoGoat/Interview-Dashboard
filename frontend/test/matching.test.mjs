@@ -59,7 +59,14 @@ test("October matches use prior and subsequent activity, independent of source o
   );
   const match = matchRecords(rows, entries);
   assert.deepEqual(match.assignment, ["payments-api", "web-gateway"]);
-  assert.equal(match.scores.length, 8);
+  assert.equal(match.scores.length, 5);
+  assert.ok(
+    match.scores.every((p) =>
+      [...p.before, ...p.after].every(
+        (row) => row.region === entries[0].region,
+      ),
+    ),
+  );
   assert.deepEqual(matchRecords(rows, entries.reverse()).assignment, [
     "web-gateway",
     "payments-api",

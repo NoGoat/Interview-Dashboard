@@ -3,7 +3,7 @@ export type Usage = {
   excluded?: NumericField[];
   date: string;
   service: string;
-  region: string;
+  region: string | null;
   requests: number;
   errors: number;
   p95_ms: number | null;
@@ -102,6 +102,7 @@ export function serviceRates(
 // Compare names case-insensitively only for diagnostics. Retain the original
 // spellings to distinguish repeated rows from conflicting service labels.
 export type Issue = {
+  region?: string;
   message: string;
   entries: Usage[];
   invalid?: {
@@ -140,7 +141,7 @@ export type Decision = {
 export type Decisions = Map<string, Decision>;
 export function applyDecisions(rows: Usage[], decisions: Decisions) {
   return rows.flatMap((row) => {
-    const choice = decisions.get(row.date);
+    const choice = decisionFor(decisions, row);
     if (choice?.discard.includes(row)) return [];
     const service = choice?.renames.get(row);
     const excluded = choice?.exclusions?.get(row);
@@ -149,7 +150,47 @@ export function applyDecisions(rows: Usage[], decisions: Decisions) {
       : [row];
   });
 }
-export function coverageIssues(rows: Usage[], source = rows) {
+export function regionOf(row: Usage) {
+  return row.region?.trim() ? row.region : "";
+}
+export function regionOptions(rows: Usage[]) {
+  return ["", ...[...new Set(rows.map(regionOf))].filter(Boolean).sort()].map(
+    (value) => ({ value, label: value || "All regions" }),
+  );
+}
+export function inRegion(rows: Usage[], region = "") {
+  return region ? rows.filter((row) => regionOf(row) === region) : rows;
+}
+export function serviceNames(rows: Usage[], region = "") {
+  return [...new Set(inRegion(rows, region).map((r) => r.service))];
+}
+export function reviewKey(date: string, region: string) {
+  return JSON.stringify([date, region]);
+}
+function decisionFor(decisions: Decisions, row: Usage) {
+  return (
+    decisions.get(reviewKey(row.date, regionOf(row))) ?? decisions.get(row.date)
+  );
+}
+
+// Use the complete source calendar even when the first or last day is missing locally.
+export function coverageIssues(rows: Usage[], source = rows, region = "") {
+  const issues = new Map<string, Issue[]>();
+  const dates = source.map((r) => r.date).sort();
+  if (!dates.length) return issues;
+  for (const area of new Set(inRegion(source, region).map(regionOf))) {
+    const local = rows.filter((r) => regionOf(r) === area);
+    const expected = source.filter((r) => regionOf(r) === area);
+    for (const [date, list] of regionalCoverage(local, expected, dates)) {
+      issues.set(date, [
+        ...(issues.get(date) ?? []),
+        ...list.map((issue) => ({ ...issue, region: area })),
+      ]);
+    }
+  }
+  return new Map([...issues].sort(([a], [b]) => a.localeCompare(b)));
+}
+function regionalCoverage(rows: Usage[], source: Usage[], dates: string[]) {
   const names = new Map<string, string>();
   for (const r of source)
     if (!names.has(r.service.toLowerCase()))
@@ -165,7 +206,7 @@ export function coverageIssues(rows: Usage[], source = rows) {
     byDate.set(row.date, day);
   }
   const issues = new Map<string, Issue[]>();
-  const dates = [...byDate.keys()].sort();
+
   if (!dates.length) return issues;
   for (
     let t = Date.parse(dates[0]);
@@ -300,8 +341,8 @@ export function followService(
   if (!selected) return "";
   const names = new Set<string>();
   for (const row of rows) {
-    const before = previous.get(row.date);
-    const after = next.get(row.date);
+    const before = decisionFor(previous, row);
+    const after = decisionFor(next, row);
     if (after?.discard.includes(row)) continue;
     const name = after?.renames.get(row) ?? row.service;
     if (name === selected) return selected;
@@ -312,4 +353,71 @@ export function followService(
       names.add(name);
   }
   return names.size === 1 ? [...names][0] : "";
+}
+
+export function reviewScope(
+  rows: Usage[],
+  active: Usage[],
+  original: Map<string, Issue[]>,
+  defaults: Decisions,
+  decisions: Decisions,
+  region = "",
+) {
+  const current = coverageIssues(active, rows, region);
+  const group = (source: Map<string, Issue[]>) => {
+    const groups = new Map<
+      string,
+      { date: string; area: string; list: Issue[] }
+    >();
+    for (const [date, list] of source)
+      for (const issue of list) {
+        const area = issue.region ?? "";
+        if (region && area !== region) continue;
+        const key = reviewKey(date, area);
+        const item = groups.get(key) ?? { date, area, list: [] as Issue[] };
+        item.list.push(issue);
+        groups.set(key, item);
+      }
+    return groups;
+  };
+  const initial = group(original),
+    latest = group(current);
+  const flags = new Map<string, Issue[]>();
+  let autoCount = 0;
+  const reviews = [...new Map([...initial, ...latest])]
+    .map(([key, { date, area }]) => {
+      const raw = initial.get(key),
+        updated = latest.get(key);
+
+      const previous = decisions.get(key);
+      const discard =
+        defaults.get(date)?.discard.filter((r) => regionOf(r) === area) ?? [];
+      const automatic = discard.length
+        ? { discard, renames: new Map<Usage, string>() }
+        : undefined;
+      const warnings = previous
+        ? (updated?.list ?? [])
+        : (raw?.list ?? updated?.list ?? []);
+      const list = raw?.list ?? updated?.list ?? [];
+      if (warnings.length) {
+        const messages = warnings.map((issue) => ({
+          ...issue,
+          message: region
+            ? issue.message
+            : (area || "No region") + " · " + issue.message,
+        }));
+        if (automatic && !previous) {
+          autoCount += discard.length;
+          messages.push({
+            region: area,
+            message: "Automatically excluded: " + discard.length,
+            entries: [],
+          });
+        }
+        flags.set(date, [...(flags.get(date) ?? []), ...messages]);
+      }
+      return { key, date, area, list, automatic, previous, warnings };
+    })
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return { reviews, flags, autoCount };
 }

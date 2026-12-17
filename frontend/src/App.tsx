@@ -1,6 +1,15 @@
 import { automaticDecisions } from "./matching";
 import Review from "./Review";
-import { applyDecisions, coverageIssues, type Decisions } from "./usage";
+import {
+  regionOptions,
+  inRegion,
+  serviceNames,
+  reviewScope,
+  regionOf,
+  applyDecisions,
+  coverageIssues,
+  type Decisions,
+} from "./usage";
 import ServiceChart from "./ServiceChart";
 import { useEffect, useState, useMemo } from "react";
 import Select from "react-select";
@@ -84,49 +93,6 @@ function Dashboard({ rows }: { rows: Usage[] }) {
     () => applyDecisions(rows, effective),
     [rows, effective],
   );
-  const currentIssues = useMemo(() => {
-    const flags = coverageIssues(active, rows);
-    for (const [date, list] of issues) {
-      if (decisions.has(date)) continue;
-      const excluded = defaults.get(date)?.discard.length;
-      flags.set(
-        date,
-        excluded
-          ? [
-              ...list,
-              { message: "Automatically excluded: " + excluded, entries: [] },
-            ]
-          : list,
-      );
-    }
-    return flags;
-  }, [active, rows, issues, defaults, decisions]);
-  const regions = [
-    "",
-    ...Array.from(new Set(rows.map((r) => r.region))).sort(),
-  ].map((value) => ({ value, label: value || "All regions" }));
-  const autoCount = [...defaults].reduce(
-    (n, [date, d]) => n + (decisions.has(date) ? 0 : d.discard.length),
-    0,
-  );
-  const services = [...new Set(active.map((r) => r.service))];
-  function commit(next: Decisions) {
-    const applied = new Map([...defaults, ...next]);
-    const selected = followService(rows, effective, applied, s.service);
-    setDecisions(next);
-    set((old) => ({ ...old, page: 0, service: selected }));
-    const scope = filter(applyDecisions(rows, applied), {
-      ...s,
-      service: selected,
-    });
-    const remaining = new Set(scope.map((r) => r.service));
-    const kept = new Set([...hidden].filter((name) => remaining.has(name)));
-    setHidden(kept.size === remaining.size ? new Set() : kept);
-  }
-  const choices = ["", ...services].map((value) => ({
-    value,
-    label: value || "All services",
-  }));
   const dates = rows.map((r) => r.date).sort();
   const start = dates[0],
     end = dates[dates.length - 1];
@@ -147,24 +113,41 @@ function Dashboard({ rows }: { rows: Usage[] }) {
     set((old) => ({ ...old, page: 0, ...p }));
   }
   const { service, region, q, from, to } = s;
-  const regionIssues = useMemo(() => {
-    if (!region) return currentIssues;
-    const relevant: typeof currentIssues = new Map();
-    const services = new Set(
-      rows.filter((r) => r.region === region).map((r) => r.service),
+  const regions = regionOptions(rows);
+  const services = serviceNames(active, region);
+  const {
+    flags: regionIssues,
+    reviews,
+    autoCount,
+  } = useMemo(
+    () => reviewScope(rows, active, issues, defaults, decisions, region),
+    [rows, active, issues, defaults, decisions, region],
+  );
+  const selectedReview = reviews.find((item) => item.key === review);
+  const reviewed = reviews.filter((item) => item.previous);
+
+  function commit(next: Decisions) {
+    const applied = new Map([...defaults, ...next]);
+    const selected = followService(
+      inRegion(rows, region),
+      effective,
+      applied,
+      s.service,
     );
-    for (const [date, list] of currentIssues) {
-      const conflicts = list.some((issue) =>
-        issue.entries.some((r) => r.region === region),
-      );
-      const scoped = list.filter((issue) => {
-        const field = issue.invalid ?? issue.incomplete;
-        return field ? services.has(field.service) : conflicts;
-      });
-      if (scoped.length) relevant.set(date, scoped);
-    }
-    return relevant;
-  }, [currentIssues, region, rows]);
+    setDecisions(next);
+    set((old) => ({ ...old, page: 0, service: selected }));
+    const scope = filter(applyDecisions(rows, applied), {
+      ...s,
+      service: selected,
+    });
+    const remaining = new Set(scope.map((r) => r.service));
+    const kept = new Set([...hidden].filter((name) => remaining.has(name)));
+    setHidden(kept.size === remaining.size ? new Set() : kept);
+  }
+  const choices = ["", ...services].map((value) => ({
+    value,
+    label: value || "All services",
+  }));
   const scope = useMemo(
     () => filter(active, { service, region, q, from, to }),
     [active, service, region, q, from, to],
@@ -220,7 +203,15 @@ function Dashboard({ rows }: { rows: Usage[] }) {
               options={regions}
               styles={styles}
               value={regions.find((o) => o.value === region)}
-              onChange={(o) => update({ region: o?.value ?? "" })}
+              onChange={(o) => {
+                const next = o?.value ?? "";
+                update({
+                  region: next,
+                  service: serviceNames(active, next).includes(service)
+                    ? service
+                    : "",
+                });
+              }}
             />
           </div>
           <Range s={s} start={start} end={end} update={update} />
@@ -291,19 +282,24 @@ function Dashboard({ rows }: { rows: Usage[] }) {
             "No records match your filters."
           )}
         </p>
-        {review && (
+        {selectedReview && (
           <Review
-            rows={rows}
-            automatic={defaults.get(review)}
-            date={review}
-            services={[...new Set(rows.concat(active).map((r) => r.service))]}
-            issues={issues.get(review)!}
-            previous={decisions.get(review)}
+            rows={rows.filter((r) => regionOf(r) === selectedReview.area)}
+            area={selectedReview.area}
+            automatic={selectedReview.automatic}
+            date={selectedReview.date}
+            services={serviceNames(
+              rows
+                .concat(active)
+                .filter((r) => regionOf(r) === selectedReview.area),
+            )}
+            issues={selectedReview.list}
+            previous={selectedReview.previous}
             close={() => setReview(null)}
             save={(decision) => {
               const next = new Map(decisions);
-              if (decision) next.set(review, decision);
-              else next.delete(review);
+              if (decision) next.set(selectedReview.key, decision);
+              else next.delete(selectedReview.key);
               commit(next);
               setReview(null);
             }}
@@ -331,18 +327,27 @@ function Dashboard({ rows }: { rows: Usage[] }) {
           <aside className="reviews">
             <h2 className="section-heading">Data review</h2>
             <span>{autoCount} automatically excluded</span>
-            {[...issues.keys()].map((date) => (
-              <button key={date} onClick={() => setReview(date)}>
-                <strong>Oct {Number(date.slice(-2))}</strong>
+            {reviews.length === 0 && <span>No issues in this region.</span>}
+            {reviews.map(({ key, date, area, list, previous, warnings }) => (
+              <button key={key} onClick={() => setReview(key)}>
+                <strong>
+                  {new Date(date).toLocaleDateString("en-US", {
+                    month: "short",
+                    day: "numeric",
+                    timeZone: "UTC",
+                  })}
+                </strong>
                 <span>
-                  {decisions.get(date)?.exclusions?.size
+                  {previous?.exclusions?.size
                     ? "Value excluded"
-                    : decisions.has(date)
+                    : previous
                       ? "Reviewed"
                       : "Review →"}
                 </span>
-                {issues.get(date)?.map((issue) => (
+                {!region && <small>{area || "No region"}</small>}
+                {(warnings.length ? warnings : list).map((issue, i) => (
                   <small
+                    key={i}
                     className={
                       issue.incomplete
                         ? "incomplete"
@@ -350,36 +355,21 @@ function Dashboard({ rows }: { rows: Usage[] }) {
                           ? "invalid"
                           : ""
                     }
-                    key={issue.message}
                   >
                     {issue.message}
                   </small>
                 ))}
               </button>
             ))}
-            {decisions.size > 0 && (
+            {reviewed.length > 0 && (
               <button
                 onClick={() => {
-                  commit(new Map());
+                  const next = new Map(decisions);
+                  reviewed.forEach((item) => next.delete(item.key));
+                  commit(next);
                 }}
               >
-                Reset reviews ({rows.length - active.length - autoCount} rows
-                excluded manually,{" "}
-                {[...decisions.values()].reduce(
-                  (n, d) =>
-                    n +
-                    [...(d.exclusions?.values() ?? [])].reduce(
-                      (sum, fields) => sum + fields.length,
-                      0,
-                    ),
-                  0,
-                )}{" "}
-                values excluded,{" "}
-                {[...decisions.values()].reduce(
-                  (n, d) => n + d.renames.size,
-                  0,
-                )}{" "}
-                renamed)
+                Reset {region ? "regional " : ""}reviews ({reviewed.length})
               </button>
             )}
           </aside>
@@ -387,7 +377,7 @@ function Dashboard({ rows }: { rows: Usage[] }) {
         <div className="section-header">
           <h2 className="section-heading">Usage records</h2>
           <span className="eyebrow">
-            {count} of {active.length} records
+            {count} of {inRegion(active, region).length} records
           </span>
         </div>
         <div className="fmt-matrix-scroll">
